@@ -64,6 +64,8 @@ export default function Analysis() {
     .filter((k) => skin[k] != null)
     .sort((a, b) => (skin[b] ?? 0) - (skin[a] ?? 0));
 
+  const overlayKeys = Object.keys(reading.overlays ?? {}).filter((k) => reading.overlays[k]);
+
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content}>
       {/* --- who you are, in colour --- */}
@@ -135,11 +137,37 @@ export default function Analysis() {
         })}
       </View>
 
+      {overlayKeys.length > 0 ? (
+        <>
+          <Text style={s.overlayHead}>Where it found them</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.overlayScroll}>
+            {overlayKeys.map((k) => (
+              <View key={k} style={s.overlayItem}>
+                <Image source={{ uri: reading.overlays[k]! }} style={s.overlayImg} />
+                <Text style={s.overlayLabel}>{CONCERN_LABEL[k as ConcernKey]}</Text>
+              </View>
+            ))}
+          </ScrollView>
+        </>
+      ) : null}
+
       {/* --- the palette --- */}
       <Text style={s.sectionTitle}>Your palette</Text>
       <Text style={s.sectionBody}>
         Ranked against your measured colouring. Pick up to {MAX_PICKS} and see them rendered on you.
       </Text>
+
+      {reading.skinInfluence ? (
+        <View style={s.influence}>
+          <Text style={s.influenceText}>
+            {reading.skinInfluence.movedCount === 0
+              ? `Your skin reading barely changed this ranking — at most ${reading.skinInfluence.maxScoreShift} points, no garment moved position. That is what a clear complexion looks like: the palette comes down to your colouring, not your skin's condition.`
+              : `Your skin reading moved ${reading.skinInfluence.movedCount} ${
+                  reading.skinInfluence.movedCount === 1 ? 'garment' : 'garments'
+                } in this ranking, by up to ${reading.skinInfluence.maxScoreShift} points.`}
+          </Text>
+        </View>
+      ) : null}
 
       <View style={s.grid}>
         {predictions.map((p) => {
@@ -157,6 +185,9 @@ export default function Analysis() {
                 <Text style={s.tileName}>{g.name}</Text>
                 <Text style={[s.tileVerdict, { color: deltaColor(p.score) }]}>
                   {verdictLabel(p.score)} · {signed(p.score)} · ΔE {p.deltaE.toFixed(0)}
+                  {p.rankShift !== 0
+                    ? `  ${p.rankShift > 0 ? '▲' : '▼'}${Math.abs(p.rankShift)} on skin`
+                    : ''}
                 </Text>
                 {p.reasons[0] ? <Text style={s.tileReason}>{p.reasons[0]}</Text> : null}
               </View>
@@ -246,6 +277,39 @@ const s = StyleSheet.create({
   barTrack: { flex: 1, height: 6, borderRadius: 3, backgroundColor: theme.color.surfaceLift, overflow: 'hidden' },
   barFill: { height: 6, borderRadius: 3, backgroundColor: theme.color.accent },
   concernWord: { ...theme.font.mono, fontSize: 11, color: theme.color.textDim, width: 58, textAlign: 'right' },
+
+  overlayHead: {
+    ...theme.font.label,
+    fontSize: 10,
+    color: theme.color.textFaint,
+    marginTop: theme.space(4),
+    marginBottom: theme.space(2),
+  },
+  overlayScroll: { marginBottom: theme.space(2) },
+  overlayItem: { marginRight: theme.space(3), width: 116 },
+  overlayImg: {
+    width: 116,
+    height: 155,
+    borderRadius: theme.radius.md,
+    resizeMode: 'cover',
+    backgroundColor: theme.color.surfaceLift,
+  },
+  overlayLabel: {
+    ...theme.font.body,
+    fontSize: 11,
+    color: theme.color.textDim,
+    marginTop: theme.space(2),
+  },
+
+  influence: {
+    backgroundColor: theme.color.surface,
+    borderRadius: theme.radius.md,
+    padding: theme.space(4),
+    marginBottom: theme.space(4),
+    borderLeftWidth: 2,
+    borderLeftColor: theme.color.accent,
+  },
+  influenceText: { ...theme.font.body, fontSize: 12, color: theme.color.textDim },
 
   grid: { gap: theme.space(2) },
   tile: {

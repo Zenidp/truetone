@@ -8,7 +8,15 @@
  */
 import Constants from 'expo-constants';
 
-import type { FaceQuality, FacialColors, Prediction, Profile, SkinState, TryOn } from '../types';
+import type {
+  FaceQuality,
+  FacialColors,
+  Prediction,
+  Profile,
+  SkinInfluence,
+  SkinState,
+  TryOn,
+} from '../types';
 
 function resolveBase(): string {
   const explicit = process.env.EXPO_PUBLIC_API_BASE;
@@ -49,12 +57,13 @@ export interface AnalyzeResponse {
   colors: FacialColors;
   profile: Profile;
   skin: SkinState;
-  masks: Partial<Record<string, string>>;
+  overlays: Partial<Record<string, string>>;
   skinAge: number | null;
   overallHealth: number | null;
   provenance: Record<string, string>;
   faceQuality: FaceQuality | null;
   predictions: Prediction[];
+  skinInfluence: SkinInfluence | null;
 }
 
 export function analyzePhoto(imageBase64: string): Promise<AnalyzeResponse> {

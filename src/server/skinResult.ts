@@ -11,6 +11,7 @@
  * in and the rest of the codebase never has to think about polarity.
  */
 import { unzipSync } from 'fflate';
+import sharp from 'sharp';
 
 import type { ConcernKey, SkinState } from '../logic/colorEngine';
 import { healthToSeverity } from '../logic/colorEngine';
@@ -42,10 +43,44 @@ export interface SkinReading {
   overallHealth: number | null;
   /** The API's estimated skin age, when it returns one. */
   skinAge: number | null;
-  /** Concern -> data: URI of the mask overlay, for showing what was measured. */
-  masks: Partial<Record<ConcernKey, string>>;
+  /**
+   * Concern -> data: URI of the mask composited over the analysed face, so the
+   * user can see *where* a concern was found rather than only its score.
+   */
+  overlays: Partial<Record<ConcernKey, string>>;
   /** Which API key produced each value, surfaced in the app's debug view. */
   provenance: Record<string, string>;
+}
+
+/** How many overlays to build. Each one costs a composite and payload weight. */
+const MAX_OVERLAYS = 3;
+
+/**
+ * Lays a concern mask over the face the analysis actually ran on.
+ *
+ * The masks ship as full-size RGBA layers meant to be composited, not viewed —
+ * on their own they are almost invisible. Flattening them onto the analysed
+ * image is what turns a score into something a person can point at.
+ */
+const OVERLAY_WIDTH = 420;
+
+async function buildOverlay(base: Uint8Array, mask: Uint8Array): Promise<string> {
+  // Both layers are shrunk before compositing rather than after. sharp applies
+  // resize ahead of composite regardless of the order they are chained in, so
+  // resizing last leaves a full-size mask over a shrunken base and throws
+  // "Image to composite must have same dimensions or smaller". Doing it in this
+  // order is also cheaper — the composite runs on small images.
+  const [baseSmall, maskSmall] = await Promise.all([
+    sharp(Buffer.from(base)).resize(OVERLAY_WIDTH, null, { withoutEnlargement: true }).toBuffer(),
+    sharp(Buffer.from(mask)).resize(OVERLAY_WIDTH, null, { withoutEnlargement: true }).png().toBuffer(),
+  ]);
+
+  const composed = await sharp(baseSmall)
+    .composite([{ input: maskSmall, blend: 'over' }])
+    .jpeg({ quality: 78 })
+    .toBuffer();
+
+  return `data:image/jpeg;base64,${composed.toString('base64')}`;
 }
 
 /**
@@ -83,8 +118,8 @@ export async function fetchSkinReading(zipUrl: string): Promise<SkinReading> {
   const info = JSON.parse(Buffer.from(files[scoreEntry]).toString('utf8'));
 
   const skin: SkinState = {};
-  const masks: Partial<Record<ConcernKey, string>> = {};
   const provenance: Record<string, string> = {};
+  const maskNames: Partial<Record<ConcernKey, string>> = {};
 
   for (const [apiKey, node] of Object.entries(info)) {
     const key = KEY_MAP[apiKey];
@@ -95,20 +130,41 @@ export async function fetchSkinReading(zipUrl: string): Promise<SkinReading> {
 
     skin[key] = healthToSeverity(found.score);
     provenance[key] = `${apiKey}.ui_score=${Math.round(found.score)}`;
+    if (found.maskName) maskNames[key] = found.maskName;
+  }
 
-    if (found.maskName) {
-      const maskEntry = Object.keys(files).find((f) => f.endsWith(found.maskName!));
-      if (maskEntry) {
-        masks[key] = `data:image/png;base64,${Buffer.from(files[maskEntry]).toString('base64')}`;
-      }
-    }
+  /* --- overlays for the concerns that actually matter --------------- */
+  const baseEntry = Object.keys(files).find((f) => f.endsWith('resize_image.jpg'));
+  const overlays: Partial<Record<ConcernKey, string>> = {};
+
+  if (baseEntry) {
+    // Only the most pronounced concerns are worth illustrating — an overlay of
+    // a concern the user does not have is a blank image.
+    const worst = (Object.keys(skin) as ConcernKey[])
+      .filter((k) => maskNames[k])
+      .sort((a, b) => (skin[b] ?? 0) - (skin[a] ?? 0))
+      .slice(0, MAX_OVERLAYS);
+
+    await Promise.all(
+      worst.map(async (key) => {
+        const maskEntry = Object.keys(files).find((f) => f.endsWith(maskNames[key]!));
+        if (!maskEntry) return;
+        try {
+          overlays[key] = await buildOverlay(files[baseEntry], files[maskEntry]);
+        } catch (e) {
+          // An overlay is a nicety; losing one must not fail the reading. But
+          // swallowing it silently once already hid a real bug, so it is logged.
+          console.warn(`overlay for ${key} failed:`, (e as Error).message);
+        }
+      })
+    );
   }
 
   return {
     skin,
     overallHealth: typeof info?.all?.score === 'number' ? info.all.score : null,
     skinAge: typeof info?.skin_age === 'number' ? info.skin_age : null,
-    masks,
+    overlays,
     provenance,
   };
 }

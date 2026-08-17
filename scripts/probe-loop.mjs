@@ -40,10 +40,12 @@ console.log('   profile   :', a.json.profile.season, '|', a.json.profile.underto
 console.log('   quality   :', JSON.stringify(a.json.faceQuality));
 console.log('   skin      :', JSON.stringify(a.json.skin));
 console.log('   skin age  :', a.json.skinAge, '| overall:', a.json.overallHealth);
-console.log('   masks     :', Object.keys(a.json.masks ?? {}).join(', ') || '(none)');
+console.log('   overlays  :', Object.keys(a.json.overlays ?? {}).join(', ') || '(none)');
+console.log('   overlay kb:', Object.values(a.json.overlays ?? {}).map(v => Math.round(v.length/1024)+'KB').join(' '));
+console.log('   influence :', JSON.stringify(a.json.skinInfluence));
 console.log('   palette   :');
 for (const p of a.json.predictions) {
-  console.log(`      ${String(p.score).padStart(4)}  ΔE ${p.deltaE.toFixed(0).padStart(3)}  ${p.garmentId}`);
+  console.log(`      ${String(p.score).padStart(4)} (no-skin ${String(p.scoreWithoutSkin).padStart(4)})  shift ${String(p.rankShift).padStart(2)}  ΔE ${p.deltaE.toFixed(0).padStart(3)}  ${p.garmentId}`);
 }
 
 const picks = garments.length

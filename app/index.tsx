@@ -74,11 +74,12 @@ export default function Capture() {
         colors: result.colors,
         profile: result.profile,
         skin: result.skin,
-        masks: result.masks,
+        overlays: result.overlays,
         skinAge: result.skinAge,
         overallHealth: result.overallHealth,
         provenance: result.provenance,
         faceQuality: result.faceQuality,
+        skinInfluence: result.skinInfluence,
       });
       setPredictions(result.predictions);
       router.push({ pathname: '/analysis', params: { clothFileId: result.clothFileId } });

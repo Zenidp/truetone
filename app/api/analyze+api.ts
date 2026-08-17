@@ -125,10 +125,45 @@ export async function POST(request: Request): Promise<Response> {
     /* --- profile and palette ------------------------------------- */
     const profile = buildProfile(colors);
 
-    const predictions = CATALOG.map((g) => {
-      const v = scoreGarment(g.hex, profile, reading.skin);
-      return { garmentId: g.id, score: v.score, deltaE: v.deltaE, reasons: v.reasons };
-    }).sort((a, b) => b.score - a.score);
+    /* --- palette, scored twice ----------------------------------------
+     * Once with the skin reading applied and once on colour geometry alone.
+     * The difference is the honest answer to "what did Skin AI actually
+     * contribute?" — and when a complexion is clear, the honest answer is
+     * "very little", which the app says rather than hides.
+     */
+    const withSkin = CATALOG.map((g) => ({
+      garmentId: g.id,
+      ...scoreGarment(g.hex, profile, reading.skin),
+    })).sort((a, b) => b.score - a.score);
+
+    const colourOnly = CATALOG.map((g) => ({
+      garmentId: g.id,
+      ...scoreGarment(g.hex, profile, {}),
+    })).sort((a, b) => b.score - a.score);
+
+    const rankOf = (list: { garmentId: string }[], id: string) =>
+      list.findIndex((x) => x.garmentId === id);
+
+    const predictions = withSkin.map((p) => {
+      const base = colourOnly.find((x) => x.garmentId === p.garmentId)!;
+      return {
+        garmentId: p.garmentId,
+        score: p.score,
+        deltaE: p.deltaE,
+        reasons: p.reasons,
+        /** Score this garment would get from colour geometry alone. */
+        scoreWithoutSkin: base.score,
+        /** Positions it moved once the skin reading was applied. */
+        rankShift: rankOf(colourOnly, p.garmentId) - rankOf(withSkin, p.garmentId),
+      };
+    });
+
+    const skinInfluence = {
+      movedCount: predictions.filter((p) => p.rankShift !== 0).length,
+      maxScoreShift: Math.max(
+        ...predictions.map((p) => Math.abs(p.score - p.scoreWithoutSkin))
+      ),
+    };
 
     return Response.json({
       clothFileId,
@@ -143,12 +178,13 @@ export async function POST(request: Request): Promise<Response> {
         metrics: profile.metrics,
       },
       skin: reading.skin,
-      masks: reading.masks,
+      overlays: reading.overlays,
       skinAge: reading.skinAge,
       overallHealth: reading.overallHealth,
       provenance: reading.provenance,
       faceQuality: toneTask.raw?.results?.face_quality ?? null,
       predictions,
+      skinInfluence,
     });
   } catch (e) {
     const err = e as YouCamError;

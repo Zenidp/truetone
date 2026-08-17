@@ -33,6 +33,16 @@ export interface Prediction {
   score: number;
   deltaE: number;
   reasons: string[];
+  /** What it would score on colour geometry alone, before the skin reading. */
+  scoreWithoutSkin: number;
+  /** Positions gained or lost once the skin reading was applied. */
+  rankShift: number;
+}
+
+/** How much the Skin AI reading actually changed the palette. */
+export interface SkinInfluence {
+  movedCount: number;
+  maxScoreShift: number;
 }
 
 /** What the tone analyser reported about the photo itself. */
@@ -50,11 +60,13 @@ export interface Reading {
   colors: FacialColors;
   profile: Profile;
   skin: SkinState;
-  masks: Partial<Record<string, string>>;
+  /** Concern -> data: URI of the mask composited over the analysed face. */
+  overlays: Partial<Record<string, string>>;
   skinAge: number | null;
   overallHealth: number | null;
   provenance: Record<string, string>;
   faceQuality: FaceQuality | null;
+  skinInfluence: SkinInfluence | null;
 }
 
 /** Measurements taken from the try-on render itself. */
