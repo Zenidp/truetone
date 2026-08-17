@@ -1,0 +1,225 @@
+import * as ImageManipulator from 'expo-image-manipulator';
+import * as ImagePicker from 'expo-image-picker';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { analyzePhoto } from '../src/api/client';
+import { useSession } from '../src/state/session';
+import { theme } from '../src/ui/theme';
+
+/** The photo the API sees: short side at 1080, which the HD concern set needs. */
+async function prepare(uri: string) {
+  const out = await ImageManipulator.manipulateAsync(uri, [{ resize: { width: 1080 } }], {
+    compress: 0.9,
+    format: ImageManipulator.SaveFormat.JPEG,
+    base64: true,
+  });
+  return { uri: out.uri, base64: out.base64! };
+}
+
+const STEPS = [
+  {
+    n: '01',
+    title: 'We read your skin',
+    body: 'YouCam Skin AI scores redness, under-eye shadow, radiance, texture and shine from one photo.',
+  },
+  {
+    n: '02',
+    title: 'We predict your colours',
+    body: 'Those scores drive a colour model — which shades will calm your skin, and which will fight it.',
+  },
+  {
+    n: '03',
+    title: 'We prove it on you',
+    body: 'Each garment is rendered on your body, then re-analysed. You see the measured difference, not an opinion.',
+  },
+];
+
+export default function Capture() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { setBaseline, setPredictions, reset } = useSession();
+
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+
+  async function run(pick: () => Promise<ImagePicker.ImagePickerResult>) {
+    setError(null);
+    const res = await pick();
+    if (res.canceled || !res.assets?.[0]) return;
+
+    reset();
+    setPreview(res.assets[0].uri);
+
+    try {
+      setBusy('Preparing your photo');
+      const { uri, base64 } = await prepare(res.assets[0].uri);
+
+      setBusy('Reading your skin with YouCam Skin AI');
+      const result = await analyzePhoto(base64);
+
+      setBaseline({ photoUri: uri, skin: result.skin, undertone: result.undertone, raw: result.raw });
+      setPredictions(result.predictions);
+      router.push({ pathname: '/analysis', params: { fileId: result.fileId } });
+    } catch (e) {
+      setError((e as Error).message);
+      setPreview(null);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const takePhoto = () =>
+    run(async () => {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) throw new Error('Camera permission is needed to take the photo.');
+      return ImagePicker.launchCameraAsync({ quality: 1, cameraType: ImagePicker.CameraType.front });
+    });
+
+  const pickPhoto = () =>
+    run(() => ImagePicker.launchImageLibraryAsync({ quality: 1, mediaTypes: ['images'] }));
+
+  return (
+    <ScrollView
+      style={s.screen}
+      contentContainerStyle={[
+        s.content,
+        { paddingTop: insets.top + theme.space(8), paddingBottom: insets.bottom + theme.space(8) },
+      ]}
+    >
+      <Text style={s.eyebrow}>YOUCAM SKIN AI × APPAREL VTO</Text>
+      <Text style={s.display}>
+        Which shirt makes{'\n'}your skin look{'\n'}<Text style={s.displayAccent}>better?</Text>
+      </Text>
+      <Text style={s.lede}>
+        Not which one you like. Which one measurably improves how your skin reads — scored before and
+        after, on your own face.
+      </Text>
+
+      {preview && !busy ? <Image source={{ uri: preview }} style={s.preview} /> : null}
+
+      {busy ? (
+        <View style={s.busy}>
+          <ActivityIndicator color={theme.color.accent} />
+          <Text style={s.busyText}>{busy}…</Text>
+        </View>
+      ) : (
+        <View style={s.actions}>
+          <Pressable style={({ pressed }) => [s.primary, pressed && s.pressed]} onPress={takePhoto}>
+            <Text style={s.primaryText}>Take a photo</Text>
+          </Pressable>
+          <Pressable style={({ pressed }) => [s.secondary, pressed && s.pressed]} onPress={pickPhoto}>
+            <Text style={s.secondaryText}>Choose from library</Text>
+          </Pressable>
+        </View>
+      )}
+
+      <Text style={s.hint}>Frame yourself from the chest up, facing even light. Plain background works best.</Text>
+
+      {error ? (
+        <View style={s.error}>
+          <Text style={s.errorTitle}>That didn't work</Text>
+          <Text style={s.errorBody}>{error}</Text>
+        </View>
+      ) : null}
+
+      <View style={s.steps}>
+        {STEPS.map((st) => (
+          <View key={st.n} style={s.step}>
+            <Text style={s.stepN}>{st.n}</Text>
+            <View style={s.stepText}>
+              <Text style={s.stepTitle}>{st.title}</Text>
+              <Text style={s.stepBody}>{st.body}</Text>
+            </View>
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: theme.color.bg },
+  content: { paddingHorizontal: theme.space(6) },
+
+  eyebrow: { ...theme.font.label, color: theme.color.textFaint, marginBottom: theme.space(4) },
+  display: { ...theme.font.display, fontSize: 38, lineHeight: 44, color: theme.color.text },
+  displayAccent: { color: theme.color.good },
+  lede: {
+    ...theme.font.body,
+    color: theme.color.textDim,
+    marginTop: theme.space(4),
+    marginBottom: theme.space(7),
+  },
+
+  preview: {
+    width: '100%',
+    height: 220,
+    borderRadius: theme.radius.lg,
+    marginBottom: theme.space(5),
+    resizeMode: 'cover',
+  },
+
+  actions: { gap: theme.space(3) },
+  primary: {
+    backgroundColor: theme.color.accent,
+    borderRadius: theme.radius.pill,
+    paddingVertical: theme.space(4.5),
+    alignItems: 'center',
+  },
+  primaryText: { color: '#14161A', fontSize: 16, fontWeight: '700' },
+  secondary: {
+    borderWidth: 1,
+    borderColor: theme.color.border,
+    borderRadius: theme.radius.pill,
+    paddingVertical: theme.space(4.5),
+    alignItems: 'center',
+  },
+  secondaryText: { color: theme.color.text, fontSize: 16, fontWeight: '600' },
+  pressed: { opacity: 0.7 },
+
+  busy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.space(3),
+    paddingVertical: theme.space(6),
+  },
+  busyText: { ...theme.font.body, color: theme.color.textDim },
+
+  hint: {
+    ...theme.font.body,
+    fontSize: 13,
+    color: theme.color.textFaint,
+    marginTop: theme.space(4),
+    textAlign: 'center',
+  },
+
+  error: {
+    marginTop: theme.space(5),
+    padding: theme.space(4),
+    borderRadius: theme.radius.md,
+    backgroundColor: '#2A1A18',
+    borderWidth: 1,
+    borderColor: '#4A2A25',
+  },
+  errorTitle: { color: theme.color.bad, fontWeight: '700', marginBottom: theme.space(1) },
+  errorBody: { color: theme.color.textDim, fontSize: 13, lineHeight: 19 },
+
+  steps: { marginTop: theme.space(10), gap: theme.space(6) },
+  step: { flexDirection: 'row', gap: theme.space(4) },
+  stepN: { ...theme.font.mono, color: theme.color.textFaint, width: 26, paddingTop: 2 },
+  stepText: { flex: 1 },
+  stepTitle: { ...theme.font.title, fontSize: 17, color: theme.color.text, marginBottom: theme.space(1) },
+  stepBody: { ...theme.font.body, fontSize: 14, color: theme.color.textDim },
+});

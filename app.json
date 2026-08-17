@@ -1,11 +1,12 @@
 {
   "expo": {
-    "name": "truetone",
+    "name": "TrueTone",
     "slug": "truetone",
+    "scheme": "truetone",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true
     },
@@ -19,7 +20,23 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
-    }
+      "favicon": "./assets/favicon.png",
+      "output": "server"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "TrueTone needs your camera to capture the photo it analyses your skin from."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "TrueTone needs your photo library so you can pick an existing photo to analyse."
+        }
+      ]
+    ]
   }
 }
