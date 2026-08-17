@@ -46,3 +46,7 @@ yarn-error.*
 
 # Vendor documentation kept locally for reference, not redistributed
 Full Dokumentasi.txt
+
+# Web export output
+dist/
+.vercel/

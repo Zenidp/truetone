@@ -162,11 +162,46 @@ Discovered by probing the live API, and all of them change how you must build:
 ```bash
 npm install
 cp .env.example .env      # paste your key after YOUCAM_API_KEY=
-npm run tunnel            # tunnel mode works regardless of network setup
 ```
 
-Open the printed `exp://…` URL in Expo Go. Frame yourself from the chest up in
-even light.
+### Web
+
+```bash
+npm run build:web         # exports dist/client + dist/server
+npm run serve:web         # serves the production build with its API routes
+```
+
+The web build is deployable to Vercel as-is. `vercel.json` runs the export as
+the build step and routes `/api/*` through `api/index.js`, which mounts the same
+Expo Router API routes that run in development — so there is one server
+implementation, not one per platform.
+
+```bash
+npx vercel            # first deploy, or connect the repo in the dashboard
+```
+
+Set **`YOUCAM_API_KEY`** as an environment variable in the Vercel project. It is
+read only on the server; it is never bundled into the client.
+
+### Android
+
+```bash
+npm start                 # then open the printed exp:// URL in Expo Go
+```
+
+Expo Go must be recent enough for this SDK. For a standalone APK, build with EAS
+and point the app at your deployment:
+
+```bash
+EXPO_PUBLIC_API_BASE=https://your-deployment.vercel.app npx eas build -p android --profile preview
+```
+
+The API base is resolved per platform: the page's own origin on web, the Expo
+dev server's host during development, and `EXPO_PUBLIC_API_BASE` in a packaged
+build.
+
+Frame yourself from the chest up in even light — both analysers require the face
+to span more than 60% of the image width.
 
 ### Verifying before you spend units
 

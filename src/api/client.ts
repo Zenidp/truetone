@@ -1,12 +1,17 @@
 /**
  * Talks to this app's own API routes, which in turn talk to YouCam.
  *
- * On a physical device there is no "localhost", so the base URL is derived from
- * whichever host Expo is serving this bundle from — the LAN address in normal
- * dev, the tunnel domain when started with `--tunnel`. Setting
- * EXPO_PUBLIC_API_BASE overrides it, which is what a deployed build would use.
+ * The same code runs in three places and each one locates the server
+ * differently:
+ *
+ *   deployed web   the API lives on the page's own origin
+ *   dev on device  there is no "localhost" on a phone, so the host is taken
+ *                  from wherever Expo is serving the bundle from
+ *   packaged app   no dev server exists, so EXPO_PUBLIC_API_BASE must point at
+ *                  the deployment
  */
 import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 
 import type {
   FaceQuality,
@@ -22,13 +27,21 @@ function resolveBase(): string {
   const explicit = process.env.EXPO_PUBLIC_API_BASE;
   if (explicit) return explicit.replace(/\/$/, '');
 
+  // On the web the API routes are served from the same origin as the page, so
+  // there is nothing to configure — this is what makes the Vercel deploy work
+  // without any environment variable.
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin.replace(/\/$/, '');
+  }
+
   const hostUri =
     Constants.expoConfig?.hostUri ??
     (Constants.expoGoConfig as { debuggerHost?: string } | undefined)?.debuggerHost;
 
   if (!hostUri) {
     throw new Error(
-      'Cannot work out the API host. Start with `npm run tunnel`, or set EXPO_PUBLIC_API_BASE.'
+      'Cannot work out the API host. Set EXPO_PUBLIC_API_BASE to your deployment URL, ' +
+        'or run against a dev server.'
     );
   }
 
