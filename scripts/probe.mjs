@@ -96,16 +96,17 @@ async function runSkinAnalysis(imagePath) {
     ],
   });
 
-  const entry = reg?.result?.files?.[0];
+  const entry = (reg?.data ?? reg?.result)?.files?.[0];
   if (!entry) return console.log('\n>> no file entry returned; stopping.');
   const fileId = entry.file_id;
   const req = entry.requests?.[0];
   console.log('\nfile_id:', fileId);
 
   box('2. upload bytes to the signed URL');
-  const headers = Object.fromEntries(
-    (req.headers ?? []).map((h) => [h.key ?? h.name, h.value])
-  );
+  const rawHeaders = req.headers ?? {};
+  const headers = Array.isArray(rawHeaders)
+    ? Object.fromEntries(rawHeaders.map((h) => [h.key ?? h.name, String(h.value)]))
+    : Object.fromEntries(Object.entries(rawHeaders).map(([k, v]) => [k, String(v)]));
   const put = await fetch(req.url, {
     method: req.method ?? 'PUT',
     headers: { ...headers, 'Content-Type': 'image/jpeg' },
@@ -115,29 +116,22 @@ async function runSkinAnalysis(imagePath) {
   if (!put.ok) return console.log(await put.text());
 
   box(`3. create task -> POST /s2s/${VERSION}/task/skin-analysis`);
+  // v2.0 takes a flat payload; v1.0 nests it under payload/file_sets/actions.
   const task = await call('POST', `/s2s/${VERSION}/task/skin-analysis`, {
-    request_id: Date.now(),
-    payload: {
-      file_sets: { src_ids: [fileId] },
-      actions: [
-        {
-          id: 0,
-          params: {
-            dst_actions: ['redness', 'dark_circle', 'radiance', 'texture', 'spots', 'oiliness'],
-          },
-        },
-      ],
-    },
+    src_file_id: fileId,
+    dst_actions: ['hd_redness', 'hd_dark_circle', 'hd_radiance', 'hd_texture', 'hd_oiliness'],
   });
 
-  const taskId = task?.result?.task_id ?? task?.task_id;
+  const taskId = (task?.data ?? task?.result)?.task_id ?? task?.task_id;
   if (!taskId) return console.log('\n>> no task_id returned; stopping.');
 
   box('4. poll until done');
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 2000));
     const poll = await call('GET', `/s2s/${VERSION}/task/skin-analysis?task_id=${taskId}`);
-    const status = String(poll?.result?.status ?? poll?.status ?? '').toLowerCase();
+    const status = String(
+      (poll?.data ?? poll?.result)?.status ?? poll?.status ?? ''
+    ).toLowerCase();
     console.log(`   [${i}] status = ${status || '(unknown)'}`);
     if (['success', 'succeeded', 'done', 'error', 'failed'].includes(status)) break;
   }

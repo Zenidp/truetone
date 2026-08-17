@@ -30,25 +30,25 @@ async function prepare(uri: string) {
 const STEPS = [
   {
     n: '01',
-    title: 'We read your skin',
-    body: 'YouCam Skin AI scores redness, under-eye shadow, radiance, texture and shine from one photo.',
+    title: 'Your colours get measured',
+    body: 'YouCam reads the actual hex values of your skin, hair and eyes — the three things a colour analyst judges by eye.',
   },
   {
     n: '02',
-    title: 'We predict your colours',
-    body: 'Those scores drive a colour model — which shades will calm your skin, and which will fight it.',
+    title: 'Your skin gets read',
+    body: 'YouCam Skin AI scores redness, under-eye shadow, radiance and texture, so the advice fits the skin you have today.',
   },
   {
     n: '03',
-    title: 'We prove it on you',
-    body: 'Each garment is rendered on your body, then re-analysed. You see the measured difference, not an opinion.',
+    title: 'Your palette gets proven',
+    body: 'The maths runs in CIELAB, not by eye — then each garment is rendered on your body so you can see it, not just read it.',
   },
 ];
 
 export default function Capture() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { setBaseline, setPredictions, reset } = useSession();
+  const { setReading, setPredictions, reset } = useSession();
 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,12 +66,22 @@ export default function Capture() {
       setBusy('Preparing your photo');
       const { uri, base64 } = await prepare(res.assets[0].uri);
 
-      setBusy('Reading your skin with YouCam Skin AI');
+      setBusy('Measuring your colouring and reading your skin');
       const result = await analyzePhoto(base64);
 
-      setBaseline({ photoUri: uri, skin: result.skin, undertone: result.undertone, raw: result.raw });
+      setReading({
+        photoUri: uri,
+        colors: result.colors,
+        profile: result.profile,
+        skin: result.skin,
+        masks: result.masks,
+        skinAge: result.skinAge,
+        overallHealth: result.overallHealth,
+        provenance: result.provenance,
+        faceQuality: result.faceQuality,
+      });
       setPredictions(result.predictions);
-      router.push({ pathname: '/analysis', params: { fileId: result.fileId } });
+      router.push({ pathname: '/analysis', params: { clothFileId: result.clothFileId } });
     } catch (e) {
       setError((e as Error).message);
       setPreview(null);
@@ -100,11 +110,11 @@ export default function Capture() {
     >
       <Text style={s.eyebrow}>YOUCAM SKIN AI × APPAREL VTO</Text>
       <Text style={s.display}>
-        Which shirt makes{'\n'}your skin look{'\n'}<Text style={s.displayAccent}>better?</Text>
+        Your colours,{'\n'}measured — not{'\n'}<Text style={s.displayAccent}>guessed.</Text>
       </Text>
       <Text style={s.lede}>
-        Not which one you like. Which one measurably improves how your skin reads — scored before and
-        after, on your own face.
+        Personal colour analysis costs the price of a good coat and comes down to one stylist's eye.
+        This reads the real hex values of your skin, hair and eyes, then shows you wearing the answer.
       </Text>
 
       {preview && !busy ? <Image source={{ uri: preview }} style={s.preview} /> : null}

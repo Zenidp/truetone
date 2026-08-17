@@ -1,42 +1,43 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
-import type { Baseline, Measurement, Prediction } from '../types';
+
+import type { Prediction, Reading, TryOn } from '../types';
 
 /**
- * One run of the app is one session: a photo, its baseline skin reading, the
- * predictions the engine made, and the measurements that came back. Kept in
- * memory deliberately — nothing here should outlive the user closing the app.
+ * One run of the app is one session: a photo, what the two analysers read from
+ * it, the palette that follows, and the try-ons that were rendered. Kept in
+ * memory deliberately — a face reading should not outlive the app.
  */
 interface SessionValue {
-  baseline: Baseline | null;
+  reading: Reading | null;
   predictions: Prediction[];
-  measurements: Measurement[];
-  setBaseline: (b: Baseline | null) => void;
+  tryOns: TryOn[];
+  setReading: (r: Reading | null) => void;
   setPredictions: (p: Prediction[]) => void;
-  addMeasurement: (m: Measurement) => void;
+  addTryOn: (t: TryOn) => void;
   reset: () => void;
 }
 
 const Ctx = createContext<SessionValue | null>(null);
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const [baseline, setBaseline] = useState<Baseline | null>(null);
+  const [reading, setReading] = useState<Reading | null>(null);
   const [predictions, setPredictions] = useState<Prediction[]>([]);
-  const [measurements, setMeasurements] = useState<Measurement[]>([]);
+  const [tryOns, setTryOns] = useState<TryOn[]>([]);
 
-  const addMeasurement = useCallback((m: Measurement) => {
-    // Re-running the same garment replaces the old reading rather than stacking.
-    setMeasurements((prev) => [...prev.filter((x) => x.garmentId !== m.garmentId), m]);
+  const addTryOn = useCallback((t: TryOn) => {
+    // Re-running a garment replaces its render rather than stacking a second.
+    setTryOns((prev) => [...prev.filter((x) => x.garmentId !== t.garmentId), t]);
   }, []);
 
   const reset = useCallback(() => {
-    setBaseline(null);
+    setReading(null);
     setPredictions([]);
-    setMeasurements([]);
+    setTryOns([]);
   }, []);
 
   const value = useMemo(
-    () => ({ baseline, predictions, measurements, setBaseline, setPredictions, addMeasurement, reset }),
-    [baseline, predictions, measurements, addMeasurement, reset]
+    () => ({ reading, predictions, tryOns, setReading, setPredictions, addTryOn, reset }),
+    [reading, predictions, tryOns, addTryOn, reset]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

@@ -2,13 +2,13 @@
  * Talks to this app's own API routes, which in turn talk to YouCam.
  *
  * On a physical device there is no "localhost", so the base URL is derived from
- * whichever host Expo is serving this bundle from — LAN address in normal dev,
- * the tunnel domain when started with `--tunnel`. Setting EXPO_PUBLIC_API_BASE
- * overrides it, which is what a deployed build would use.
+ * whichever host Expo is serving this bundle from — the LAN address in normal
+ * dev, the tunnel domain when started with `--tunnel`. Setting
+ * EXPO_PUBLIC_API_BASE overrides it, which is what a deployed build would use.
  */
 import Constants from 'expo-constants';
 
-import type { Measurement, Prediction, SkinState, Undertone } from '../types';
+import type { FaceQuality, FacialColors, Prediction, Profile, SkinState, TryOn } from '../types';
 
 function resolveBase(): string {
   const explicit = process.env.EXPO_PUBLIC_API_BASE;
@@ -24,7 +24,6 @@ function resolveBase(): string {
     );
   }
 
-  // Tunnel hosts are already https and carry no port; LAN hosts are host:port.
   const scheme = hostUri.includes('.exp.direct') || hostUri.startsWith('https') ? 'https' : 'http';
   return `${scheme}://${hostUri.replace(/^https?:\/\//, '')}`;
 }
@@ -38,19 +37,24 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 
   const json = await res.json().catch(() => null);
   if (!res.ok) {
-    const detail = json?.detail ? ` — ${JSON.stringify(json.detail).slice(0, 300)}` : '';
+    const detail = json?.detail ? ` — ${JSON.stringify(json.detail).slice(0, 240)}` : '';
     throw new Error((json?.error ?? `request failed (${res.status})`) + detail);
   }
   return json as T;
 }
 
 export interface AnalyzeResponse {
-  fileId: string;
+  /** The full photo, already uploaded for Apparel VTO — reused by every try-on. */
+  clothFileId: string;
+  colors: FacialColors;
+  profile: Profile;
   skin: SkinState;
-  undertone: Undertone;
+  masks: Partial<Record<string, string>>;
+  skinAge: number | null;
+  overallHealth: number | null;
   provenance: Record<string, string>;
+  faceQuality: FaceQuality | null;
   predictions: Prediction[];
-  raw?: unknown;
 }
 
 export function analyzePhoto(imageBase64: string): Promise<AnalyzeResponse> {
@@ -58,9 +62,9 @@ export function analyzePhoto(imageBase64: string): Promise<AnalyzeResponse> {
 }
 
 export function tryOnGarment(
-  fileId: string,
+  clothFileId: string,
   garmentId: string,
-  baseline: SkinState
-): Promise<Measurement> {
-  return post<Measurement>('/api/tryon', { fileId, garmentId, baseline });
+  skinHex: string
+): Promise<TryOn> {
+  return post<TryOn>('/api/tryon', { clothFileId, garmentId, skinHex });
 }

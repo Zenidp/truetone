@@ -22,7 +22,7 @@ export class YouCamError extends Error {
 }
 
 /** Endpoint family. The apparel try-on segment is `cloth`, singular. */
-export type TaskKind = 'skin-analysis' | 'cloth';
+export type TaskKind = 'skin-analysis' | 'cloth' | 'skin-tone-analysis';
 
 /** v2.0 answers under `data`, v1.0 under `result`. */
 function unwrap(body: any): any {
@@ -91,9 +91,13 @@ export async function uploadImage(
     throw new YouCamError('file registration returned no upload URL', 200, registered);
   }
 
-  const headers: Record<string, string> = Object.fromEntries(
-    (req.headers ?? []).map((h: any) => [h.key ?? h.name, h.value])
-  );
+  // The signed request carries its headers as a plain object on v2.0 and as a
+  // [{key, value}] list on v1.0. Both must be replayed verbatim or S3 rejects
+  // the signature.
+  const raw = req.headers ?? {};
+  const headers: Record<string, string> = Array.isArray(raw)
+    ? Object.fromEntries(raw.map((h: any) => [h.key ?? h.name, String(h.value)]))
+    : Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, String(v)]));
 
   const put = await fetch(req.url, {
     method: req.method ?? 'PUT',
@@ -145,6 +149,22 @@ export function createSkinTask(fileId: string, actions: readonly string[] = HD_A
   return createTask('skin-analysis', { src_file_id: fileId, dst_actions: [...actions] });
 }
 
+/**
+ * Facial Color Tones Analyzer. Returns measured hex values for skin, hair,
+ * eyes, brows and lips — the inputs a colour analyst works from by eye.
+ *
+ * The default face-angle strictness is 'high', which demands under 10 degrees
+ * on every axis. Real selfies rarely clear that, and failing an otherwise
+ * usable photo is worse than accepting a slightly turned head, so this asks for
+ * the loosest setting.
+ */
+export function createToneTask(fileId: string, strictness = 'flexible') {
+  return createTask('skin-tone-analysis', {
+    src_file_id: fileId,
+    face_angle_strictness_level: strictness,
+  });
+}
+
 export type GarmentCategory = 'upper_body' | 'lower_body' | 'full_body' | 'shoes' | 'auto';
 
 export function createClothTask(
@@ -180,16 +200,18 @@ export async function pollTask(
   let delay = 1500;
 
   while (Date.now() - started < timeoutMs) {
+    // v2.0 wants the id as a path segment and reports progress under
+    // `task_status`; the query-string form returns 405.
     const result = unwrap(
-      await authed(`/s2s/${API_VERSION}/task/${kind}?task_id=${encodeURIComponent(taskId)}`)
+      await authed(`/s2s/${API_VERSION}/task/${kind}/${encodeURIComponent(taskId)}`)
     );
-    const status = String(result?.status ?? '').toLowerCase();
+    const status = String(result?.task_status ?? result?.status ?? '').toLowerCase();
 
     if (['success', 'succeeded', 'done', 'completed'].includes(status)) {
       return { status, outputs: collectOutputs(result), raw: result };
     }
     if (['error', 'failed'].includes(status)) {
-      throw new YouCamError(result?.error ?? 'task failed', 200, result);
+      throw new YouCamError(describeTaskError(result), 200, result);
     }
 
     await new Promise((r) => setTimeout(r, delay));
@@ -199,13 +221,30 @@ export async function pollTask(
   throw new YouCamError(`task ${taskId} did not finish within ${timeoutMs}ms`);
 }
 
+/**
+ * Turns the API's error strings into something a user can act on. The face-size
+ * failure is the one people actually hit, and "error_src_face_too_small" tells
+ * them nothing about what to do differently.
+ */
+function describeTaskError(result: any): string {
+  const raw = String(result?.error ?? 'task failed');
+  if (raw.includes('face_too_small')) {
+    return 'face too small for analysis — the frame needs to be tighter on the face';
+  }
+  if (raw.includes('no_face') || raw.includes('face_not_found')) {
+    return 'no face found in the image';
+  }
+  return raw;
+}
+
 /** Digs image URLs out of whichever shape the result came back in. */
 function collectOutputs(result: any): string[] {
   const urls: string[] = [];
   const walk = (node: any) => {
     if (!node) return;
     if (typeof node === 'string') {
-      if (/^https?:\/\/[^\s]+\.(jpe?g|png|webp)(\?|$)/i.test(node)) urls.push(node);
+      // Apparel VTO hands back an image; Skin AI hands back a zip of scores.
+      if (/^https?:\/\/[^\s]+\.(jpe?g|png|webp|zip)(\?|$)/i.test(node)) urls.push(node);
       return;
     }
     if (Array.isArray(node)) return node.forEach(walk);

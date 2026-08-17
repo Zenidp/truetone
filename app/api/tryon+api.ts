@@ -1,41 +1,27 @@
 /**
  * POST /api/tryon
  *
- * Body: { fileId: string, garmentId: string, baseline: SkinState }
+ * Body: { clothFileId, garmentId, skinHex, predictedScore? }
  *
- * This route is the whole point of the app. It does not just render a try-on —
- * it renders the try-on and then measures it:
+ * Renders the garment onto the user with Apparel VTO, then measures the render:
+ * the fabric's colour is read back out of the returned image and compared, in
+ * CIELAB, against the skin tone the Facial Color Tones Analyzer measured.
  *
- *   Apparel VTO  ->  a render of the user wearing the garment
- *   Skin AI      ->  the same analysis, run again on that render
- *   diff         ->  what the garment actually did to how the skin reads
- *
- * Feeding one YouCam API's output into another's input is what turns two
- * separate features into a single instrument.
+ * An earlier version re-ran Skin AI on the render and reported the change in
+ * skin scores. Testing killed that: Apparel VTO replaces fabric without
+ * relighting the face, so coral and teal both moved the scores by -1. The
+ * measurement here is of something the garment genuinely does determine — how
+ * its colour sits against the wearer's — and it is taken from the render the
+ * user is actually looking at, not from the catalogue swatch that was sent in.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { garmentById } from '../../src/data/catalog';
-import type { ConcernKey, SkinState } from '../../src/logic/colorEngine';
-import { normalizeSkinResult } from '../../src/server/normalize';
-import {
-  createClothTask,
-  createSkinTask,
-  pollTask,
-  uploadImage,
-  YouCamError,
-} from '../../src/server/youcam';
-
-/** Concerns colour can plausibly move, weighted by how visible the shift is. */
-const SCORED: { key: ConcernKey; weight: number }[] = [
-  { key: 'redness', weight: 1.0 },
-  { key: 'radiance', weight: 0.9 },
-  { key: 'darkCircle', weight: 0.8 },
-  { key: 'texture', weight: 0.4 },
-  { key: 'oiliness', weight: 0.4 },
-  { key: 'eyeBag', weight: 0.3 },
-];
+import { deltaE2000, contrastRatio, rgbToLab } from '../../src/logic/colorSpace';
+import { hexToRgb } from '../../src/logic/colorEngine';
+import { sampleGarmentColor } from '../../src/server/imageOps';
+import { createClothTask, pollTask, uploadImage, YouCamError } from '../../src/server/youcam';
 
 /** Garment shots live in the repo, so a run never depends on an outside CDN. */
 function readGarmentImage(fileName: string): Buffer {
@@ -44,17 +30,21 @@ function readGarmentImage(fileName: string): Buffer {
   return fs.readFileSync(p);
 }
 
+const toHex = ({ r, g, b }: { r: number; g: number; b: number }) =>
+  '#' +
+  [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+
 export async function POST(request: Request): Promise<Response> {
-  let fileId: string;
+  let clothFileId: string;
   let garmentId: string;
-  let baseline: SkinState;
+  let skinHex: string;
 
   try {
     const body = await request.json();
-    ({ fileId, garmentId, baseline } = body);
-    if (!fileId || !garmentId || !baseline) {
+    ({ clothFileId, garmentId, skinHex } = body);
+    if (!clothFileId || !garmentId || !skinHex) {
       return Response.json(
-        { error: 'fileId, garmentId and baseline are all required' },
+        { error: 'clothFileId, garmentId and skinHex are all required' },
         { status: 400 }
       );
     }
@@ -66,54 +56,40 @@ export async function POST(request: Request): Promise<Response> {
   if (!garment) return Response.json({ error: `unknown garment ${garmentId}` }, { status: 400 });
 
   try {
-    /* --- 1. render the user wearing this garment --------------------- */
+    /* --- render the user wearing this garment ------------------------ */
     const garmentFileId = await uploadImage('cloth', readGarmentImage(garment.image));
-    const vtoTaskId = await createClothTask(fileId, garmentFileId, garment.category);
-    const vto = await pollTask('cloth', vtoTaskId);
+    const taskId = await createClothTask(clothFileId, garmentFileId, garment.category);
+    const vto = await pollTask('cloth', taskId);
 
     const imageUrl = vto.outputs[0];
     if (!imageUrl) {
       return Response.json({ error: 'try-on produced no image', raw: vto.raw }, { status: 502 });
     }
 
-    /* --- 2. run the same skin analysis on that render ----------------- */
+    /* --- measure the fabric as rendered ------------------------------ */
     const rendered = Buffer.from(await (await fetch(imageUrl)).arrayBuffer());
-    const renderFileId = await uploadImage('skin-analysis', rendered);
-    const skinTaskId = await createSkinTask(renderFileId);
-    const after = await pollTask('skin-analysis', skinTaskId);
+    const fabricRgb = await sampleGarmentColor(rendered);
 
-    const { skin } = normalizeSkinResult(after.raw);
+    const skinRgb = hexToRgb(skinHex);
+    const fabricLab = rgbToLab(fabricRgb);
+    const skinLab = rgbToLab(skinRgb);
 
-    if (Object.keys(skin).length === 0) {
-      return Response.json(
-        {
-          error:
-            'the render came back but Skin AI found no readable face in it — try a photo framed from the chest up',
-          imageUrl,
-        },
-        { status: 422 }
-      );
-    }
+    const measured = {
+      /** The fabric colour as it actually appears on the body. */
+      fabricHex: toHex(fabricRgb),
+      /** The catalogue swatch that was sent in, for comparison. */
+      swatchHex: garment.hex,
+      /** Perceptual distance from the wearer's measured skin tone. */
+      deltaE: Number(deltaE2000(skinLab, fabricLab).toFixed(1)),
+      /** Luminance contrast between fabric and skin, 1..21. */
+      contrast: Number(contrastRatio(skinRgb, fabricRgb).toFixed(2)),
+      /** Lightness step between fabric and skin, in CIELAB L*. */
+      lightnessStep: Number(Math.abs(fabricLab.L - skinLab.L).toFixed(1)),
+      /** How far the render drifted from the swatch under scene lighting. */
+      renderDrift: Number(deltaE2000(rgbToLab(hexToRgb(garment.hex)), fabricLab).toFixed(1)),
+    };
 
-    /* --- 3. what actually changed ------------------------------------ */
-    const deltas: Partial<Record<ConcernKey, number>> = {};
-    let weighted = 0;
-    let totalWeight = 0;
-
-    for (const { key, weight } of SCORED) {
-      const before = baseline[key];
-      const now = skin[key];
-      if (before == null || now == null) continue;
-      // Severity fell => the concern improved => positive delta.
-      const d = before - now;
-      deltas[key] = Math.round(d);
-      weighted += d * weight;
-      totalWeight += weight;
-    }
-
-    const overall = totalWeight > 0 ? Math.round((weighted / totalWeight) * 2.2) : 0;
-
-    return Response.json({ garmentId, imageUrl, skin, deltas, overall });
+    return Response.json({ garmentId, imageUrl, measured });
   } catch (e) {
     const err = e as YouCamError;
     return Response.json(

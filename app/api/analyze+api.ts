@@ -3,16 +3,30 @@
  *
  * Body: { imageBase64: string }
  *
- * Runs YouCam Skin AI on the user's photo and returns the baseline reading,
- * plus the colour engine's prediction for every garment in the catalogue.
+ * Reads the user with two YouCam APIs at once and returns a colour profile plus
+ * a ranked palette:
  *
- * The uploaded file_id comes back too, so the try-on step can reuse the photo
- * already sitting on YouCam's side instead of paying to upload it again.
+ *   Facial Color Tones Analyzer -> measured skin, hair, eye, brow, lip hex
+ *   Skin AI                     -> what the skin is currently doing
+ *
+ * The photo is uploaded three times, because each endpoint wants something
+ * different from it: Skin AI and the tone analyser both reject frames whose
+ * face is small, while Apparel VTO needs the untouched frame so it has a body
+ * to dress and shoulders to find. The cloth file id is returned so the try-on
+ * step never re-uploads.
  */
 import { CATALOG } from '../../src/data/catalog';
-import { predictColorEffect } from '../../src/logic/colorEngine';
-import { inferUndertone, normalizeSkinResult } from '../../src/server/normalize';
-import { createSkinTask, pollTask, uploadImage, YouCamError } from '../../src/server/youcam';
+import { buildProfile, scoreGarment } from '../../src/logic/colorEngine';
+import type { FacialColors } from '../../src/logic/colorEngine';
+import { cropToFace } from '../../src/server/imageOps';
+import { fetchSkinReading } from '../../src/server/skinResult';
+import {
+  createSkinTask,
+  createToneTask,
+  pollTask,
+  uploadImage,
+  YouCamError,
+} from '../../src/server/youcam';
 
 export async function POST(request: Request): Promise<Response> {
   let imageBase64: string;
@@ -26,31 +40,85 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: 'invalid JSON body' }, { status: 400 });
   }
 
-  const bytes = Buffer.from(imageBase64.replace(/^data:image\/\w+;base64,/, ''), 'base64');
+  const full = Buffer.from(imageBase64.replace(/^data:image\/\w+;base64,/, ''), 'base64');
 
   try {
-    const fileId = await uploadImage('skin-analysis', bytes);
-    const taskId = await createSkinTask(fileId);
-    const result = await pollTask('skin-analysis', taskId);
+    const faceCrop = await cropToFace(full);
 
-    const { skin, provenance } = normalizeSkinResult(result.raw);
+    const [skinFileId, toneFileId, clothFileId] = await Promise.all([
+      uploadImage('skin-analysis', faceCrop),
+      uploadImage('skin-tone-analysis', faceCrop),
+      uploadImage('cloth', full),
+    ]);
 
-    if (Object.keys(skin).length === 0) {
-      // Say so rather than invent a reading from a payload we did not recognise.
+    // Both analyses are independent, so run them together rather than in turn.
+    const [skinTaskId, toneTaskId] = await Promise.all([
+      createSkinTask(skinFileId),
+      createToneTask(toneFileId),
+    ]);
+
+    const [skinTask, toneTask] = await Promise.all([
+      pollTask('skin-analysis', skinTaskId),
+      pollTask('skin-tone-analysis', toneTaskId),
+    ]);
+
+    /* --- measured facial colours --------------------------------- */
+    const color = toneTask.raw?.results?.color;
+    if (!color?.skin_color) {
       return Response.json(
-        { error: 'no skin scores recognised in the API response', raw: result.raw },
+        { error: 'the tone analyser returned no facial colours', raw: toneTask.raw },
         { status: 502 }
       );
     }
 
-    const undertone = inferUndertone(skin);
+    const colors: FacialColors = {
+      skin: color.skin_color,
+      hair: color.hair_color ?? '#000000',
+      eye: color.eye_color ?? '#000000',
+      eyebrow: color.eyebrow_color,
+      lip: color.lip_color,
+      hairName: color.hair_color_name,
+      eyeName: color.eye_color_name,
+    };
+
+    /* --- current skin condition ---------------------------------- */
+    const zipUrl = skinTask.outputs[0];
+    if (!zipUrl) {
+      return Response.json(
+        { error: 'skin analysis returned no result archive', raw: skinTask.raw },
+        { status: 502 }
+      );
+    }
+    const reading = await fetchSkinReading(zipUrl);
+
+    /* --- profile and palette ------------------------------------- */
+    const profile = buildProfile(colors);
 
     const predictions = CATALOG.map((g) => {
-      const v = predictColorEffect(g.hex, skin, undertone);
-      return { garmentId: g.id, score: v.score, reasons: v.reasons };
+      const v = scoreGarment(g.hex, profile, reading.skin);
+      return { garmentId: g.id, score: v.score, deltaE: v.deltaE, reasons: v.reasons };
     }).sort((a, b) => b.score - a.score);
 
-    return Response.json({ fileId, skin, undertone, provenance, predictions, raw: result.raw });
+    return Response.json({
+      clothFileId,
+      colors,
+      profile: {
+        season: profile.season,
+        undertone: profile.undertone,
+        depth: profile.depth,
+        contrast: profile.contrast,
+        clarity: profile.clarity,
+        notes: profile.notes,
+        metrics: profile.metrics,
+      },
+      skin: reading.skin,
+      masks: reading.masks,
+      skinAge: reading.skinAge,
+      overallHealth: reading.overallHealth,
+      provenance: reading.provenance,
+      faceQuality: toneTask.raw?.results?.face_quality ?? null,
+      predictions,
+    });
   } catch (e) {
     const err = e as YouCamError;
     return Response.json(
