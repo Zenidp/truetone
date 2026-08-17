@@ -145,14 +145,32 @@ export default function Capture() {
         { paddingTop: insets.top + theme.space(8), paddingBottom: insets.bottom + theme.space(8) },
       ]}
     >
-      <Text style={s.eyebrow}>YOUCAM SKIN AI × APPAREL VTO</Text>
+      <Text style={s.eyebrow}>POWERED BY YOUCAM API</Text>
       <Text style={s.display}>
         Your colours,{'\n'}measured — not{'\n'}<Text style={s.displayAccent}>guessed.</Text>
       </Text>
       <Text style={s.lede}>
-        Personal colour analysis costs the price of a good coat and comes down to one stylist's eye.
-        This reads the real hex values of your skin, hair and eyes, then shows you wearing the answer.
+        A stylist charges $80–$300 to tell you which colours suit you, and it comes down to their
+        eye. This measures your skin, hair and eyes — then shows you wearing the answer.
       </Text>
+
+      {/* The specifics do the persuading, so they sit above the fold. */}
+      <View style={s.proof}>
+        <View style={s.proofItem}>
+          <Text style={s.proofValue}>8s</Text>
+          <Text style={s.proofLabel}>not 3 weeks{'\n'}of waiting</Text>
+        </View>
+        <View style={s.proofDivider} />
+        <View style={s.proofItem}>
+          <Text style={s.proofValue}>Free</Text>
+          <Text style={s.proofLabel}>not $80{'\n'}to $300</Text>
+        </View>
+        <View style={s.proofDivider} />
+        <View style={s.proofItem}>
+          <Text style={s.proofValue}>Measured</Text>
+          <Text style={s.proofLabel}>not one{'\n'}person's eye</Text>
+        </View>
+      </View>
 
       {preview && !busy ? <Image source={{ uri: preview }} style={s.preview} /> : null}
 
@@ -164,11 +182,14 @@ export default function Capture() {
       ) : (
         <View style={s.actions}>
           <Pressable style={({ pressed }) => [s.primary, pressed && s.pressed]} onPress={takePhoto}>
-            <Text style={s.primaryText}>Take a photo</Text>
+            <Text style={s.primaryText}>Analyse my colours — free</Text>
           </Pressable>
           <Pressable style={({ pressed }) => [s.secondary, pressed && s.pressed]} onPress={pickPhoto}>
-            <Text style={s.secondaryText}>Choose from library</Text>
+            <Text style={s.secondaryText}>Use a photo I already have</Text>
           </Pressable>
+          <Text style={s.trust}>
+            No sign-up. Your photo is analysed and never stored by this app.
+          </Text>
         </View>
       )}
 
@@ -192,6 +213,13 @@ export default function Capture() {
           </View>
         ))}
       </View>
+
+      <View style={s.credit}>
+        <Text style={s.creditText}>
+          Built on YouCam API by Perfect Corp — the Facial Color Tones Analyzer, Skin AI and
+          generative Apparel Virtual Try-On used by beauty and fashion retailers worldwide.
+        </Text>
+      </View>
     </ScrollView>
   );
 }
@@ -207,7 +235,35 @@ const s = StyleSheet.create({
     ...theme.font.body,
     color: theme.color.textDim,
     marginTop: theme.space(4),
-    marginBottom: theme.space(7),
+    marginBottom: theme.space(5),
+  },
+
+  proof: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.color.surface,
+    borderRadius: theme.radius.md,
+    paddingVertical: theme.space(4),
+    marginBottom: theme.space(6),
+  },
+  proofItem: { flex: 1, alignItems: 'center', paddingHorizontal: theme.space(1) },
+  proofValue: { ...theme.font.title, fontSize: 19, color: theme.color.good },
+  proofLabel: {
+    ...theme.font.body,
+    fontSize: 11,
+    lineHeight: 15,
+    color: theme.color.textFaint,
+    textAlign: 'center',
+    marginTop: theme.space(1),
+  },
+  proofDivider: { width: 1, height: 34, backgroundColor: theme.color.border },
+
+  trust: {
+    ...theme.font.body,
+    fontSize: 12,
+    color: theme.color.textFaint,
+    textAlign: 'center',
+    marginTop: theme.space(2),
   },
 
   preview: {
@@ -262,6 +318,20 @@ const s = StyleSheet.create({
   },
   errorTitle: { color: theme.color.bad, fontWeight: '700', marginBottom: theme.space(1) },
   errorBody: { color: theme.color.textDim, fontSize: 13, lineHeight: 19 },
+
+  credit: {
+    marginTop: theme.space(9),
+    paddingTop: theme.space(5),
+    borderTopWidth: 1,
+    borderTopColor: theme.color.border,
+  },
+  creditText: {
+    ...theme.font.body,
+    fontSize: 11,
+    lineHeight: 17,
+    color: theme.color.textFaint,
+    textAlign: 'center',
+  },
 
   steps: { marginTop: theme.space(10), gap: theme.space(6) },
   step: { flexDirection: 'row', gap: theme.space(4) },
