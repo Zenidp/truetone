@@ -18,11 +18,12 @@
 import { CATALOG } from '../../src/data/catalog';
 import { buildProfile, scoreGarment } from '../../src/logic/colorEngine';
 import type { FacialColors } from '../../src/logic/colorEngine';
-import { cropToFace } from '../../src/server/imageOps';
+import { CROP_LADDER, cropToFace } from '../../src/server/imageOps';
 import { fetchSkinReading } from '../../src/server/skinResult';
 import {
   createSkinTask,
   createToneTask,
+  FACE_TOO_SMALL,
   pollTask,
   uploadImage,
   YouCamError,
@@ -42,13 +43,17 @@ export async function POST(request: Request): Promise<Response> {
 
   const full = Buffer.from(imageBase64.replace(/^data:image\/\w+;base64,/, ''), 'base64');
 
-  try {
-    const faceCrop = await cropToFace(full);
+  /**
+   * Runs both analyses on a crop of the given width. Separated so it can be
+   * retried tighter — the APIs reject a face narrower than 60% of the frame,
+   * and how tight a crop that needs depends on how far back the photo was taken.
+   */
+  async function analyseAt(zoom: number) {
+    const faceCrop = await cropToFace(full, { zoom });
 
-    const [skinFileId, toneFileId, clothFileId] = await Promise.all([
+    const [skinFileId, toneFileId] = await Promise.all([
       uploadImage('skin-analysis', faceCrop),
       uploadImage('skin-tone-analysis', faceCrop),
-      uploadImage('cloth', full),
     ]);
 
     // Both analyses are independent, so run them together rather than in turn.
@@ -57,10 +62,36 @@ export async function POST(request: Request): Promise<Response> {
       createToneTask(toneFileId),
     ]);
 
-    const [skinTask, toneTask] = await Promise.all([
+    return Promise.all([
       pollTask('skin-analysis', skinTaskId),
       pollTask('skin-tone-analysis', toneTaskId),
     ]);
+  }
+
+  try {
+    // Apparel VTO needs the untouched frame — it rejects a face crop with
+    // error_no_shoulder — so the original is uploaded once, in parallel.
+    const clothUpload = uploadImage('cloth', full);
+
+    let skinTask;
+    let toneTask;
+
+    for (let i = 0; i < CROP_LADDER.length; i++) {
+      try {
+        [skinTask, toneTask] = await analyseAt(CROP_LADDER[i]);
+        break;
+      } catch (e) {
+        const isFraming = String((e as Error).message).includes(FACE_TOO_SMALL);
+        if (!isFraming || i === CROP_LADDER.length - 1) throw e;
+        // Otherwise fall through and try a tighter crop.
+      }
+    }
+
+    if (!skinTask || !toneTask) {
+      return Response.json({ error: 'analysis did not complete' }, { status: 502 });
+    }
+
+    const clothFileId = await clothUpload;
 
     /* --- measured facial colours --------------------------------- */
     const color = toneTask.raw?.results?.color;
@@ -121,8 +152,10 @@ export async function POST(request: Request): Promise<Response> {
     });
   } catch (e) {
     const err = e as YouCamError;
+    // The retry marker is for this route's own logic, not for the user.
+    const message = err.message.replace(new RegExp(`^${FACE_TOO_SMALL}:\\s*`), '');
     return Response.json(
-      { error: err.message, status: err.status, detail: err.body ?? null },
+      { error: message, status: err.status, detail: err.body ?? null },
       { status: 502 }
     );
   }

@@ -222,17 +222,47 @@ export async function pollTask(
 }
 
 /**
- * Turns the API's error strings into something a user can act on. The face-size
- * failure is the one people actually hit, and "error_src_face_too_small" tells
- * them nothing about what to do differently.
+ * Turns the API's error codes into something a user can act on.
+ *
+ * The codes themselves are precise but say nothing about what to do
+ * differently, and the face-framing ones are the failures people actually hit:
+ * both Skin AI and the tone analyser require the face to span more than 60% of
+ * the image width, which an ordinary arm's-length selfie does not.
  */
+const ERROR_ADVICE: Record<string, string> = {
+  error_src_face_too_small: 'Your face needs to fill more of the frame — hold the camera closer.',
+  error_face_position_too_small: 'Your face needs to fill more of the frame — hold the camera closer.',
+  error_no_face: 'No face was found in the photo.',
+  error_face_position_invalid: 'Your face needs to be fully visible, facing forward and centred.',
+  error_src_face_out_of_bound: 'Part of your face is outside the frame.',
+  error_face_position_out_of_boundary: 'Part of your face is outside the frame.',
+  error_face_not_forward_facing: 'Look straight into the camera.',
+  error_face_angle_upward: 'Your head is tilted back — tilt it down slightly.',
+  error_face_angle_downward: 'Your head is tilted down — lift it slightly.',
+  error_face_angle_leftward: 'Your head is turned too far left — rotate right slightly.',
+  error_face_angle_rightward: 'Your head is turned too far right — rotate left slightly.',
+  error_face_angle_left_tilt: 'Your head is tilted left — straighten it slightly.',
+  error_face_angle_right_tilt: 'Your head is tilted right — straighten it slightly.',
+  error_lighting_dark: 'The photo is too dark — find brighter, even light.',
+  error_below_min_image_size: 'The photo resolution is too low.',
+  error_exceed_max_image_size: 'The photo resolution is too high.',
+  error_multiple_people: 'More than one person is in the photo — it needs to be just you.',
+  error_no_shoulder: 'Your shoulders need to be visible for a try-on.',
+  error_large_face_angle: 'Your head is turned too far from the camera.',
+  error_unsupport_ratio: 'That image shape is not supported — a portrait photo works best.',
+  error_nsfw_content_detected: 'That image was rejected by the content filter.',
+};
+
+/** Recognisable so the analyse route can retry with a tighter crop. */
+export const FACE_TOO_SMALL = 'FACE_TOO_SMALL';
+
 function describeTaskError(result: any): string {
-  const raw = String(result?.error ?? 'task failed');
-  if (raw.includes('face_too_small')) {
-    return 'face too small for analysis — the frame needs to be tighter on the face';
-  }
-  if (raw.includes('no_face') || raw.includes('face_not_found')) {
-    return 'no face found in the image';
+  const raw = String(result?.error ?? result?.error_message ?? 'task failed');
+
+  for (const [code, advice] of Object.entries(ERROR_ADVICE)) {
+    if (raw.includes(code)) {
+      return code.includes('too_small') ? `${FACE_TOO_SMALL}: ${advice}` : advice;
+    }
   }
   return raw;
 }

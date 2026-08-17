@@ -16,6 +16,12 @@ import sharp from 'sharp';
 /** The HD concern set wants at least this on the short side. */
 const MIN_SHORT_SIDE = 1080;
 
+/**
+ * Crop widths to try, in order. The first is right for a normal chest-up
+ * selfie; the tighter one rescues a photo taken further back.
+ */
+export const CROP_LADDER = [0.55, 0.38];
+
 export interface CropOptions {
   /** Fraction of the frame to keep. Smaller = tighter on the face. */
   zoom?: number;
@@ -27,9 +33,15 @@ export interface CropOptions {
  * Keeps a centred window of the frame, biased upward to where a face sits in a
  * portrait, then upscales it past the resolution floor.
  *
- * This is a heuristic, not face detection: it assumes a roughly centred,
- * upright subject, which is what the capture screen asks for. `zoom` defaults
- * to the tightest setting measured to pass on a normal chest-up selfie.
+ * Both Skin AI and the tone analyser require the face to span more than 60% of
+ * the image width, and an ordinary arm's-length selfie is nowhere near that —
+ * which is why this runs on every photo rather than only as a fallback.
+ *
+ * It is a heuristic, not face detection: none of the analysis endpoints return
+ * a bounding box, and the ones that could describe a face demand the same 60%
+ * framing to run at all. So the crop assumes a roughly centred, upright subject
+ * — what the capture screen asks for — and the caller retries tighter if the
+ * API still says the face is too small.
  */
 export async function cropToFace(bytes: Buffer, opts: CropOptions = {}): Promise<Buffer> {
   const { zoom = 0.55, topBias = 0.08 } = opts;

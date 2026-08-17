@@ -43,3 +43,6 @@ yarn-error.*
 
 # Local test fixtures (may contain personal photos)
 .devfixtures/
+
+# Vendor documentation kept locally for reference, not redistributed
+Full Dokumentasi.txt
