@@ -60,6 +60,22 @@ reading found. Each verdict comes with its reasoning in plain language.
 is then measured. The fabric colour is read back out of the image and compared
 against your skin tone in CIELAB.
 
+### Showing its working
+
+Two things keep the app honest about what each API contributed.
+
+**The concern masks are shown, not just scored.** Skin AI returns a mask layer
+per concern alongside the numbers. Those are composited over the analysed face
+and displayed, so "under-eye shadow: moderate" becomes something you can point
+at on your own face.
+
+**The palette is scored twice** — once with the skin reading applied, once on
+colour geometry alone — and the difference is reported. On a clear complexion
+the honest answer is that the skin data barely moved anything, and the app says
+exactly that instead of implying work the data did not do. On skin with marked
+redness or shadow, garments visibly change position and the app shows by how
+many places.
+
 ## The claim this app does *not* make
 
 The first version of this project tried something more ambitious: run Skin AI on

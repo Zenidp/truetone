@@ -45,6 +45,13 @@ TrueTone turns one selfie into a colour profile you can see on yourself.
    is then measured: the fabric colour is read back out of the image and
    compared against your skin tone in CIELAB.
 
+It also shows its working. Skin AI's per-concern mask layers are composited
+over your analysed face and displayed, so a score becomes something you can
+point at. And the palette is scored twice — with the skin reading and without —
+so you can see exactly how much your skin's current condition moved the
+ranking. On a clear complexion that shift is small, and the app says so rather
+than implying the skin data did work it did not do.
+
 ## How I built it
 
 React Native (Expo SDK 57, TypeScript) for the Android app; Node.js server-side
