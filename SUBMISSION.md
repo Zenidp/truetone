@@ -117,8 +117,33 @@ apply to bags, scarves and jewellery.
 
 ## Repository
 
-<REPO URL HERE>
+https://github.com/Zenidp/truetone
+
+## Live demo
+
+<VERCEL URL — paste once Deployment Protection is disabled>
 
 ## Demo video
 
 <YOUTUBE URL HERE>
+
+---
+
+## Recording notes
+
+Run the flow end to end in one take:
+
+1. Land on the intro — the three steps state what will be measured.
+2. Pick a chest-up photo. Analysis takes about 8 seconds.
+3. The profile appears: season, the four measured swatches (skin, hair, eyes,
+   lips) with their hex values, and the four axes.
+4. Scroll to the skin reading and the mask overlays — say out loud that these
+   come from Skin AI and show *where* each concern was found.
+5. Point at the line reporting how much the skin reading moved the ranking.
+   This is the honest bit and it is worth saying plainly.
+6. Pick the top and bottom garments — the contrast is the point.
+7. Try-on renders in ~15s each. Show the before/after pair and the measured
+   ΔE, contrast and lightness step read off the render itself.
+
+Worth naming on camera: three YouCam APIs, chained — Facial Color Tones
+supplies the measurements, Skin AI weights them, Apparel VTO proves it.
