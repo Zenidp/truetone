@@ -68,7 +68,7 @@ export async function POST(request: Request): Promise<Response> {
 
     /* --- measure the fabric as rendered ------------------------------ */
     const rendered = Buffer.from(await (await fetch(imageUrl)).arrayBuffer());
-    const fabricRgb = await sampleGarmentColor(rendered);
+    const fabricRgb = sampleGarmentColor(rendered);
 
     const skinRgb = hexToRgb(skinHex);
     const fabricLab = rgbToLab(fabricRgb);

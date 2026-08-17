@@ -9,16 +9,17 @@
  *   Facial Color Tones Analyzer -> measured skin, hair, eye, brow, lip hex
  *   Skin AI                     -> what the skin is currently doing
  *
- * The photo is uploaded three times, because each endpoint wants something
- * different from it: Skin AI and the tone analyser both reject frames whose
- * face is small, while Apparel VTO needs the untouched frame so it has a body
- * to dress and shoulders to find. The cloth file id is returned so the try-on
- * step never re-uploads.
+ * The client sends two versions of the same photo, because each endpoint wants
+ * something different from it: Skin AI and the tone analyser reject frames
+ * whose face spans less than 60% of the width, while Apparel VTO needs the
+ * untouched frame so it has a body to dress and shoulders to find. Cropping
+ * happens on the client, where the platform's own image pipeline can do it
+ * properly. The cloth file id is returned so the try-on step never re-uploads.
  */
 import { CATALOG } from '../../src/data/catalog';
 import { buildProfile, scoreGarment } from '../../src/logic/colorEngine';
 import type { FacialColors } from '../../src/logic/colorEngine';
-import { CROP_LADDER, cropToFace } from '../../src/server/imageOps';
+
 import { readSkinResult } from '../../src/server/skinResult';
 import {
   createSkinTask,
@@ -29,29 +30,34 @@ import {
   YouCamError,
 } from '../../src/server/youcam';
 
+const decode = (b64: string) =>
+  Buffer.from(b64.replace(/^data:image\/\w+;base64,/, ''), 'base64');
+
 export async function POST(request: Request): Promise<Response> {
-  let imageBase64: string;
+  let full: Buffer;
+  let faceCrop: Buffer;
+
   try {
     const body = await request.json();
-    imageBase64 = body?.imageBase64;
+    const { imageBase64, faceBase64 } = body ?? {};
     if (typeof imageBase64 !== 'string' || imageBase64.length < 100) {
       return Response.json({ error: 'imageBase64 is required' }, { status: 400 });
     }
+    full = decode(imageBase64);
+    // Older clients may not send a crop; the full frame is a poor substitute
+    // but the API's own error message will say so clearly.
+    faceCrop = typeof faceBase64 === 'string' && faceBase64.length > 100
+      ? decode(faceBase64)
+      : full;
   } catch {
     return Response.json({ error: 'invalid JSON body' }, { status: 400 });
   }
 
-  const full = Buffer.from(imageBase64.replace(/^data:image\/\w+;base64,/, ''), 'base64');
-
-  /**
-   * Runs both analyses on a crop of the given width. Separated so it can be
-   * retried tighter — the APIs reject a face narrower than 60% of the frame,
-   * and how tight a crop that needs depends on how far back the photo was taken.
-   */
-  async function analyseAt(zoom: number) {
-    const faceCrop = await cropToFace(full, { zoom });
-
-    const [skinFileId, toneFileId] = await Promise.all([
+  try {
+    // Apparel VTO needs the untouched frame — it rejects a face crop with
+    // error_no_shoulder — so all three uploads run together.
+    const [clothFileId, skinFileId, toneFileId] = await Promise.all([
+      uploadImage('cloth-v4', full),
       uploadImage('skin-analysis', faceCrop),
       uploadImage('skin-tone-analysis', faceCrop),
     ]);
@@ -62,36 +68,10 @@ export async function POST(request: Request): Promise<Response> {
       createToneTask(toneFileId),
     ]);
 
-    return Promise.all([
+    const [skinTask, toneTask] = await Promise.all([
       pollTask('skin-analysis', skinTaskId),
       pollTask('skin-tone-analysis', toneTaskId),
     ]);
-  }
-
-  try {
-    // Apparel VTO needs the untouched frame — it rejects a face crop with
-    // error_no_shoulder — so the original is uploaded once, in parallel.
-    const clothUpload = uploadImage('cloth-v4', full);
-
-    let skinTask;
-    let toneTask;
-
-    for (let i = 0; i < CROP_LADDER.length; i++) {
-      try {
-        [skinTask, toneTask] = await analyseAt(CROP_LADDER[i]);
-        break;
-      } catch (e) {
-        const isFraming = String((e as Error).message).includes(FACE_TOO_SMALL);
-        if (!isFraming || i === CROP_LADDER.length - 1) throw e;
-        // Otherwise fall through and try a tighter crop.
-      }
-    }
-
-    if (!skinTask || !toneTask) {
-      return Response.json({ error: 'analysis did not complete' }, { status: 502 });
-    }
-
-    const clothFileId = await clothUpload;
 
     /* --- measured facial colours --------------------------------- */
     const color = toneTask.raw?.results?.color;

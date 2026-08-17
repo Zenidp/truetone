@@ -17,14 +17,50 @@ import { analyzePhoto } from '../src/api/client';
 import { useSession } from '../src/state/session';
 import { theme } from '../src/ui/theme';
 
-/** The photo the API sees: short side at 1080, which the HD concern set needs. */
+/**
+ * Produces the two images the server needs.
+ *
+ * Apparel VTO wants the whole frame — it rejects a face crop outright, since it
+ * needs shoulders to find. Skin AI and the tone analyser want the opposite: a
+ * face spanning more than 60% of the width, which an ordinary arm's-length
+ * selfie never does.
+ *
+ * Both are made here rather than server-side so the platform's own image
+ * pipeline does the work — natively on the phone, via canvas on the web.
+ */
 async function prepare(uri: string) {
-  const out = await ImageManipulator.manipulateAsync(uri, [{ resize: { width: 1080 } }], {
+  const full = await ImageManipulator.manipulateAsync(uri, [{ resize: { width: 1080 } }], {
     compress: 0.9,
     format: ImageManipulator.SaveFormat.JPEG,
     base64: true,
   });
-  return { uri: out.uri, base64: out.base64! };
+
+  // Keep the centre 55% of the width, biased upward to where a face sits in a
+  // portrait, then bring it back up past the 1080 short side the HD concern
+  // set requires.
+  const { width, height } = full;
+  const cropW = Math.round(width * 0.55);
+  const cropH = Math.round(height * 0.55);
+  const originX = Math.round((width - cropW) / 2);
+  const originY = Math.round(height * 0.08);
+
+  const face = await ImageManipulator.manipulateAsync(
+    full.uri,
+    [
+      {
+        crop: {
+          originX,
+          originY,
+          width: cropW,
+          height: Math.min(cropH, height - originY),
+        },
+      },
+      { resize: { width: 1080 } },
+    ],
+    { compress: 0.92, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+  );
+
+  return { uri: full.uri, base64: full.base64!, faceBase64: face.base64! };
 }
 
 const STEPS = [
@@ -64,10 +100,10 @@ export default function Capture() {
 
     try {
       setBusy('Preparing your photo');
-      const { uri, base64 } = await prepare(res.assets[0].uri);
+      const { uri, base64, faceBase64 } = await prepare(res.assets[0].uri);
 
       setBusy('Measuring your colouring and reading your skin');
-      const result = await analyzePhoto(base64);
+      const result = await analyzePhoto(base64, faceBase64);
 
       setReading({
         photoUri: uri,

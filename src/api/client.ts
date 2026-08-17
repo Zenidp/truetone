@@ -79,8 +79,13 @@ export interface AnalyzeResponse {
   skinInfluence: SkinInfluence | null;
 }
 
-export function analyzePhoto(imageBase64: string): Promise<AnalyzeResponse> {
-  return post<AnalyzeResponse>('/api/analyze', { imageBase64 });
+/**
+ * `imageBase64` is the whole frame, for Apparel VTO; `faceBase64` is the tight
+ * crop the two analysers require. Sending both avoids any server-side image
+ * processing, which is what lets this run on a plain serverless runtime.
+ */
+export function analyzePhoto(imageBase64: string, faceBase64: string): Promise<AnalyzeResponse> {
+  return post<AnalyzeResponse>('/api/analyze', { imageBase64, faceBase64 });
 }
 
 export function tryOnGarment(
