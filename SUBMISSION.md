@@ -19,6 +19,19 @@ TrueTone
 Personal color analysis, measured instead of guessed — then rendered on your body.
 ```
 
+## Built with
+
+18 of the 25 allowed slots, sponsor APIs first so the entry surfaces under them.
+
+```
+youcam-api, perfect-corp, skin-analysis, apparel-vto, facial-color-tones,
+react-native, expo, expo-router, react, typescript, node.js, vercel,
+react-native-web, android, rest-api, cielab, ciede2000, jpeg-js
+```
+
+`sharp` is deliberately absent — it survives only in the offline generator
+scripts, not in anything that ships.
+
 ---
 
 # Project Story
@@ -187,7 +200,7 @@ https://github.com/Zenidp/truetone
 
 ## Live demo
 
-<VERCEL URL — paste once Deployment Protection is disabled>
+https://truetone-beige.vercel.app
 
 ## Demo video
 
