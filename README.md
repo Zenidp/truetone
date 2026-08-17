@@ -108,9 +108,24 @@ colours would have found what we found.
 | API | Endpoint | Role |
 | --- | --- | --- |
 | **Facial Color Tones Analyzer** | `POST /s2s/v2.0/task/skin-tone-analysis` | Measured skin, hair, eye, brow and lip hex — the basis of the whole profile |
-| **AI Skin Analysis** | `POST /s2s/v2.0/task/skin-analysis` | HD concern scores + skin age, weighting the palette |
-| **AI Clothes (Apparel VTO)** | `POST /s2s/v2.0/task/cloth` | Renders each garment onto the user, `garment_category: upper_body` |
+| **AI Skin Analysis** | `POST /s2s/v2.1/task/skin-analysis` | HD concern scores + skin age, weighting the palette |
+| **AI Clothes (Apparel VTO)** | `POST /s2s/v2.0/task/cloth-v4` | Renders each garment onto the user, `garment_category: upper_body` |
 | **File API** | `POST /s2s/v2.0/file/{kind}` | Registers and uploads every image |
+
+Each feature is pinned to the newest engine it publishes, which is not the same
+version across the suite — and the differences are not cosmetic:
+
+- **Skin Analysis v2.1** accepts `format: 'json'`, returning scores inline and
+  masks as URLs. The v2.0 path returns a ~1 MB ZIP that has to be downloaded and
+  unpacked before anything can be shown. Switching cut analysis from ~11 s to
+  ~8 s and removed a dependency.
+- **`cloth-v4`** runs engine V4.0; the bare `cloth` path is an older engine.
+  Since this app measures the rendered fabric colour, the difference is directly
+  visible in its own numbers — the render's drift from the requested swatch fell
+  from **7.0 ΔE to 1.8 ΔE**, and the drape and neckline are markedly better.
+- **`miniserver_args.enable_mask_overlay`** makes the API blend each concern
+  mask onto the face and return a finished JPEG, replacing a server-side
+  compositing step.
 
 ### Things worth knowing that the docs do not spell out
 

@@ -1,18 +1,35 @@
 /**
- * Server-side client for the YouCam (Perfect Corp) API, v2.0.
+ * Server-side client for the YouCam (Perfect Corp) API.
  *
  * Lives behind Expo Router API routes so the API key never reaches the phone.
  *
  *   upload file  ->  create task  ->  poll task  ->  read result
  *
- * The v2.0 surface takes a flat task payload and wraps every response in
+ * The v2.x surface takes a flat task payload and wraps every response in
  * `data`; v1.0 nests the payload and wraps responses in `result`. Both shapes
  * are unwrapped here so callers never have to care which one answered.
  */
 
-const BASE = process.env.YOUCAM_BASE_URL || 'https://yce-api-01.perfectcorp.com';
+const BASE = process.env.YOUCAM_BASE_URL || 'https://yce-api-01.makeupar.com';
 const API_KEY = process.env.YOUCAM_API_KEY || '';
-const API_VERSION = process.env.YOUCAM_API_VERSION || 'v2.0';
+
+/**
+ * Each feature is pinned to the newest engine it offers, which is not the same
+ * version across the suite:
+ *
+ *   skin-analysis  v2.1  — the only version that supports `format: json`
+ *   cloth-v4       v2.0  — engine V4.0; the bare `cloth` path is an older engine
+ *   others         v2.0  — no newer version published
+ *
+ * File uploads all live under v2.0 regardless of which task consumes them.
+ */
+const TASK_VERSION: Record<string, string> = {
+  'skin-analysis': 'v2.1',
+};
+const DEFAULT_VERSION = 'v2.0';
+const FILE_VERSION = 'v2.0';
+
+const versionFor = (kind: string) => TASK_VERSION[kind] ?? DEFAULT_VERSION;
 
 export class YouCamError extends Error {
   constructor(message: string, readonly status?: number, readonly body?: unknown) {
@@ -21,8 +38,18 @@ export class YouCamError extends Error {
   }
 }
 
-/** Endpoint family. The apparel try-on segment is `cloth`, singular. */
-export type TaskKind = 'skin-analysis' | 'cloth' | 'skin-tone-analysis';
+/**
+ * Endpoint family. The apparel segment is singular — `clothes` 404s — and
+ * `cloth-v4` selects the V4.0 generative engine over the older default.
+ */
+export type TaskKind = 'skin-analysis' | 'cloth-v4' | 'skin-tone-analysis';
+
+/** Upload segments do not always match the task segment. */
+const FILE_SEGMENT: Record<TaskKind, string> = {
+  'skin-analysis': 'skin-analysis',
+  'skin-tone-analysis': 'skin-tone-analysis',
+  'cloth-v4': 'cloth',
+};
 
 /** v2.0 answers under `data`, v1.0 under `result`. */
 function unwrap(body: any): any {
@@ -66,7 +93,7 @@ export async function uploadImage(
   contentType = 'image/jpeg'
 ): Promise<string> {
   const registered = unwrap(
-    await authed(`/s2s/${API_VERSION}/file/${kind}`, {
+    await authed(`/s2s/${FILE_VERSION}/file/${FILE_SEGMENT[kind]}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -118,7 +145,7 @@ export async function uploadImage(
 
 async function createTask(kind: TaskKind, payload: unknown): Promise<string> {
   const body = unwrap(
-    await authed(`/s2s/${API_VERSION}/task/${kind}`, {
+    await authed(`/s2s/${versionFor(kind)}/task/${kind}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -146,7 +173,19 @@ export const HD_ACTIONS = [
 ] as const;
 
 export function createSkinTask(fileId: string, actions: readonly string[] = HD_ACTIONS) {
-  return createTask('skin-analysis', { src_file_id: fileId, dst_actions: [...actions] });
+  return createTask('skin-analysis', {
+    src_file_id: fileId,
+    dst_actions: [...actions],
+    // v2.1 can answer inline instead of packaging a ZIP of scores and masks.
+    // The scores arrive in the response body and the masks as URLs, so nothing
+    // needs downloading and unpacking before the app can be told anything.
+    format: 'json',
+    miniserver_args: {
+      // Let the API blend each mask onto the face and hand back a finished JPEG,
+      // rather than returning a bare alpha layer for us to composite ourselves.
+      enable_mask_overlay: true,
+    },
+  });
 }
 
 /**
@@ -165,14 +204,21 @@ export function createToneTask(fileId: string, strictness = 'flexible') {
   });
 }
 
-export type GarmentCategory = 'upper_body' | 'lower_body' | 'full_body' | 'shoes' | 'auto';
+/** V4 adds `outer` to the categories the older engine accepted. */
+export type GarmentCategory =
+  | 'upper_body'
+  | 'lower_body'
+  | 'full_body'
+  | 'shoes'
+  | 'outer'
+  | 'auto';
 
 export function createClothTask(
   srcFileId: string,
   garmentFileId: string,
   category: GarmentCategory
 ) {
-  return createTask('cloth', {
+  return createTask('cloth-v4', {
     src_file_id: srcFileId,
     ref_file_id: garmentFileId,
     garment_category: category,
@@ -203,7 +249,7 @@ export async function pollTask(
     // v2.0 wants the id as a path segment and reports progress under
     // `task_status`; the query-string form returns 405.
     const result = unwrap(
-      await authed(`/s2s/${API_VERSION}/task/${kind}/${encodeURIComponent(taskId)}`)
+      await authed(`/s2s/${versionFor(kind)}/task/${kind}/${encodeURIComponent(taskId)}`)
     );
     const status = String(result?.task_status ?? result?.status ?? '').toLowerCase();
 

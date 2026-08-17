@@ -19,7 +19,7 @@ import { CATALOG } from '../../src/data/catalog';
 import { buildProfile, scoreGarment } from '../../src/logic/colorEngine';
 import type { FacialColors } from '../../src/logic/colorEngine';
 import { CROP_LADDER, cropToFace } from '../../src/server/imageOps';
-import { fetchSkinReading } from '../../src/server/skinResult';
+import { readSkinResult } from '../../src/server/skinResult';
 import {
   createSkinTask,
   createToneTask,
@@ -71,7 +71,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     // Apparel VTO needs the untouched frame — it rejects a face crop with
     // error_no_shoulder — so the original is uploaded once, in parallel.
-    const clothUpload = uploadImage('cloth', full);
+    const clothUpload = uploadImage('cloth-v4', full);
 
     let skinTask;
     let toneTask;
@@ -113,14 +113,13 @@ export async function POST(request: Request): Promise<Response> {
     };
 
     /* --- current skin condition ---------------------------------- */
-    const zipUrl = skinTask.outputs[0];
-    if (!zipUrl) {
+    const reading = readSkinResult(skinTask.raw);
+    if (Object.keys(reading.skin).length === 0) {
       return Response.json(
-        { error: 'skin analysis returned no result archive', raw: skinTask.raw },
+        { error: 'skin analysis returned no readable scores', raw: skinTask.raw },
         { status: 502 }
       );
     }
-    const reading = await fetchSkinReading(zipUrl);
 
     /* --- profile and palette ------------------------------------- */
     const profile = buildProfile(colors);

@@ -57,9 +57,9 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     /* --- render the user wearing this garment ------------------------ */
-    const garmentFileId = await uploadImage('cloth', readGarmentImage(garment.image));
+    const garmentFileId = await uploadImage('cloth-v4', readGarmentImage(garment.image));
     const taskId = await createClothTask(clothFileId, garmentFileId, garment.category);
-    const vto = await pollTask('cloth', taskId);
+    const vto = await pollTask('cloth-v4', taskId);
 
     const imageUrl = vto.outputs[0];
     if (!imageUrl) {
