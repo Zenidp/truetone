@@ -1,13 +1,14 @@
 /**
  * Vercel serverless entry point.
  *
- * Expo Router exports two things: static HTML in `dist/client` and a server
- * bundle in `dist/server` that holds the API routes. Vercel serves the static
- * side itself; everything else is rewritten here so the same handler that runs
- * in `expo start` also runs in production.
+ * `expo export` splits the build in two: `dist/client` holds the static assets
+ * and `dist/server` holds both the rendered HTML *and* the API routes. Vercel
+ * serves anything it finds in the output directory directly, and everything
+ * else — pages included, not just `/api/*` — falls through to this handler,
+ * which is why the rewrite in vercel.json is a catch-all.
  *
- * This is why the app works identically on the phone and on the web — one set
- * of API routes, one place the YouCam key lives.
+ * The result is one server implementation shared by the web build and the
+ * phone, and one place the YouCam key lives.
  */
 const path = require('node:path');
 const { createRequestHandler } = require('@expo/server/adapter/vercel');

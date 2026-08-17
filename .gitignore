@@ -50,3 +50,5 @@ Full Dokumentasi.txt
 # Web export output
 dist/
 .vercel/
+.vercel
+.env*
